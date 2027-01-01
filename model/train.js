@@ -45,12 +45,12 @@ async function evaluate(model,rows,ctx,size,count){
 }
 async function optimizerState(opt){
  const list=await opt.getWeights();
- try{return list.map(w=>({name:w.name,shape:w.tensor.shape,values:Array.from(w.tensor.dataSync())}));}
+ try{return list.map(w=>({name:w.name,shape:w.tensor.shape,dtype:w.tensor.dtype,values:Array.from(w.tensor.dataSync())}));}
  finally{list.forEach(w=>w.tensor.dispose());}
 }
 async function restoreOptimizer(opt,saved){
  if(!Array.isArray(saved)||!saved.length)return false;
- const list=saved.map(w=>({name:w.name,tensor:tf.tensor(w.values,w.shape,'float32')}));
+ const list=saved.map(w=>({name:w.name,tensor:tf.tensor(w.values,w.shape,w.dtype||'float32')}));
  try{await opt.setWeights(list);return true;}finally{list.forEach(w=>w.tensor.dispose());}
 }
 async function main(){
