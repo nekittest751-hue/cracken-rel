@@ -8,8 +8,9 @@ class GPT{
  constructor(config={}){
   this.config={vocabSize:config.vocabSize||300,context:config.context||96,dim:config.dim||96,heads:config.heads||4,layers:config.layers||2,ff:config.ff||192};
   const c=this.config,d=c.dim;
+  if(d%c.heads!==0)throw new Error('dim must be divisible by heads');
   this.vars={};
-  const add=(name,shape,sd)=>{this.vars[name]=tf.variable(tf.randomNormal(shape,0,sd||0.02));};
+  const add=(name,shape,sd)=>{this.vars[name]=tf.variable(tf.randomNormal(shape,0,sd||0.02,'float32'));};
   add('tokenEmbedding',[c.vocabSize,d]);add('positionEmbedding',[c.context,d]);
   for(let i=0;i<c.layers;i++){
    const p='b'+i+'_';
@@ -23,28 +24,36 @@ class GPT{
  }
  forward(ids){
   const c=this.config,T=ids.shape[1],d=c.dim;
-  let x=tf.gather(this.vars.tokenEmbedding,ids).add(tf.gather(this.vars.positionEmbedding,tf.range(0,T,'int32')).expandDims(0));
-  for(let i=0;i<c.layers;i++){
-   const p='b'+i+'_',n=layerNorm(x,this.vars[p+'n1s'],this.vars[p+'n1b']);
-   const split=z=>tf.transpose(tf.reshape(tf.matMul(n,this.vars[p+z]),[-1,T,c.heads,d/c.heads]),[0,2,1,3]);
-   const q=split('q'),k=split('k'),v=split('v');
-   let scores=tf.matMul(q,k,false,true).div(Math.sqrt(d/c.heads));
-   const mask=tf.linalg.bandPart(tf.ones([T,T]),-1,0).reshape([1,1,T,T]).tile([ids.shape[0],c.heads,1,1]);
-   scores=tf.where(mask.greater(0),scores,tf.fill(scores.shape,-1e9));
-   const a=tf.matMul(tf.softmax(scores,-1),v);
-   const merged=tf.reshape(tf.transpose(a,[0,2,1,3]),[-1,T,d]);
-   x=x.add(tf.matMul(merged,this.vars[p+'o']));
-   const n2=layerNorm(x,this.vars[p+'n2s'],this.vars[p+'n2b']);
-   const h=tf.matMul(n2,this.vars[p+'ff1']).add(tf.zeros([1,1,c.ff])).relu();
-   x=x.add(tf.matMul(h,this.vars[p+'ff2']));
-  }
-  x=layerNorm(x,this.vars.finalS,this.vars.finalB);
-  return tf.matMul(x,this.vars.head).add(this.vars.headB);
+  if(T>c.context)throw new Error('Input sequence exceeds model context');
+  return tf.tidy(()=>{
+   // tf.range's third argument is delta, not dtype. Explicitly request int32.
+   const tokenIds=ids.toInt();
+   const positions=tf.range(0,T,1,'int32');
+   let x=tf.gather(this.vars.tokenEmbedding,tokenIds).add(tf.gather(this.vars.positionEmbedding,positions).expandDims(0));
+   for(let i=0;i<c.layers;i++){
+    const p='b'+i+'_',n=layerNorm(x,this.vars[p+'n1s'],this.vars[p+'n1b']);
+    const split=z=>tf.transpose(tf.reshape(tf.matMul(n,this.vars[p+z]),[-1,T,c.heads,d/c.heads]),[0,2,1,3]);
+    const q=split('q'),k=split('k'),v=split('v');
+    let scores=tf.matMul(q,k,false,true).div(Math.sqrt(d/c.heads));
+    const mask=tf.linalg.bandPart(tf.ones([T,T]),-1,0).reshape([1,1,T,T]).tile([ids.shape[0],c.heads,1,1]);
+    scores=tf.where(mask.greater(0),scores,tf.fill(scores.shape,-1e9));
+    const a=tf.matMul(tf.softmax(scores,-1),v);
+    const merged=tf.reshape(tf.transpose(a,[0,2,1,3]),[-1,T,d]);
+    x=x.add(tf.matMul(merged,this.vars[p+'o']));
+    const n2=layerNorm(x,this.vars[p+'n2s'],this.vars[p+'n2b']);
+    const h=tf.matMul(n2,this.vars[p+'ff1']).relu();
+    x=x.add(tf.matMul(h,this.vars[p+'ff2']));
+   }
+   x=layerNorm(x,this.vars.finalS,this.vars.finalB);
+   return tf.matMul(x,this.vars.head).add(this.vars.headB);
+  });
  }
  loss(input,target){
-  const logits=this.forward(input),flat=tf.reshape(logits,[-1,this.config.vocabSize]);
-  const labels=tf.reshape(target,[-1]),one=tf.oneHot(labels,this.config.vocabSize);
-  return tf.neg(tf.mean(tf.sum(tf.logSoftmax(flat).mul(one),-1)));
+  return tf.tidy(()=>{
+   const logits=this.forward(input),flat=tf.reshape(logits,[-1,this.config.vocabSize]);
+   const labels=tf.reshape(target,[-1]).toInt(),one=tf.oneHot(labels,this.config.vocabSize);
+   return tf.neg(tf.mean(tf.sum(tf.logSoftmax(flat).mul(one),-1)));
+  });
  }
  export(){const out={config:this.config,weights:{}};for(const [k,v] of Object.entries(this.vars))out.weights[k]=Array.from(v.dataSync());return out;}
  import(data){for(const [k,values] of Object.entries(data.weights)){if(this.vars[k])this.vars[k].assign(tf.tensor(values,this.vars[k].shape));}}
