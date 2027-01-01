@@ -8,7 +8,51 @@ const PORT=Number(process.env.DIST_PORT)||Number(process.env.PORT)||8787,MIN_WOR
 let model,optimizer,tokenizer,examples=[],round=0,workers=new Map(),pending=new Map(),completed=0;
 function send(res,status,obj){res.writeHead(status,{'content-type':'application/json; charset=utf-8','access-control-allow-origin':'*','cache-control':'no-store'});res.end(JSON.stringify(obj));}
 function readBody(req){return new Promise((ok,no)=>{let s='';req.on('data',c=>{s+=c;if(s.length>20*1024*1024){no(Error('Request too large'));req.destroy();}});req.on('end',()=>{try{ok(JSON.parse(s||'{}'));}catch(e){no(e);}});req.on('error',no);});}
-function loadExamples(){const dir=path.join(ROOT,'data');for(const f of fs.readdirSync(dir).filter(x=>x.endsWith('.json'))){const d=JSON.parse(fs.readFileSync(path.join(dir,f),'utf8'));for(const r of (Array.isArray(d)?d:(d.items||[])))if(r&&typeof r.q==='string'&&typeof r.a==='string')examples.push('Пользователь: '+r.q.trim()+'\nCracken: '+r.a.trim()+'\n');}if(!examples.length)throw Error('No training examples in data/*.json');}
+function loadExamples(){
+ const dir=path.join(ROOT,'data');
+ if(fs.existsSync(dir)){
+  for(const file of fs.readdirSync(dir).filter(x=>x.endsWith('.json'))){
+   const data=JSON.parse(fs.readFileSync(path.join(dir,file),'utf8'));
+   for(const row of (Array.isArray(data)?data:(data.items||[]))){
+    if(row&&typeof row.q==='string'&&typeof row.a==='string'&&row.q.trim()&&row.a.trim())
+     examples.push('Пользователь: '+row.q.trim()+'\nCracken: '+row.a.trim()+'\n');
+   }
+  }
+ }
+ try{
+  const skills=require('../code-skills');
+  for(const [lang,pack] of Object.entries(skills.packs||{}))
+   for(const item of pack.instructions||[])
+    examples.push('Пользователь: Объясни '+lang+' '+item.topic+'.\nCracken: '+item.instruction+' Пример: '+item.example+'\n');
+ }catch(error){console.warn('Could not load code-skills:',error.message);}
+ const chat=[
+  ['Привет!','Привет! Рад тебя видеть. Как дела?'],
+  ['Как дела?','Всё хорошо, спасибо! А у тебя как проходит день?'],
+  ['Мне скучно','Давай найдём занятие! Можем придумать игру, обсудить интересную тему или что-нибудь создать.'],
+  ['Спасибо!','Пожалуйста! Рад, что смог помочь.'],
+  ['Пока','Пока! Хорошего тебе дня, ещё увидимся.'],
+  ['Расскажи шутку','Почему программист не любит природу? Там слишком много багов.'],
+  ['Я устал','Похоже, день выдался непростым. Иногда полезно немного отдохнуть и переключиться.'],
+  ['Мне грустно','Жаль, что настроение сейчас такое. Хочешь рассказать, что произошло? Я постараюсь поддержать разговор.'],
+  ['Я рад!','Классно! Такие моменты стоит ценить. Что случилось хорошего?'],
+  ['Что такое искусственный интеллект?','Искусственный интеллект — это программы, которые находят закономерности в данных и выполняют задачи, обычно требующие человеческого интеллекта.'],
+  ['Что такое JavaScript?','JavaScript — язык программирования для интерактивных сайтов, серверов и приложений.'],
+  ['Почему небо голубое?','Атмосфера сильнее рассеивает короткие синие волны солнечного света, поэтому небо кажется голубым.'],
+  ['Что можно поделать вечером?','Можно посмотреть фильм, поиграть, прогуляться, послушать музыку или заняться небольшим творческим проектом.'],
+  ['Я не понял','Ничего страшного. Попробую объяснить иначе и привести простой пример.'],
+  ['Объясни простыми словами','Конечно! Объясню проще и по шагам, без лишних терминов.'],
+  ['Ты можешь ошибаться?','Да. Я могу ошибаться или неправильно понять вопрос, поэтому важные факты лучше перепроверять.'],
+  ['Кто ты?','Я Cracken — экспериментальная языковая модель, которую обучают отвечать на вопросы и поддерживать диалог.'],
+  ['Давай поговорим','Давай! Можем обсудить игры, технологии, фильмы или любую тему, которая тебе интересна.'],
+  ['Сколько будет 2 плюс 2?','2 + 2 = 4.'],
+  ['Доброе утро','Доброе утро! Пусть день начнётся спокойно и продуктивно.'],
+  ['Доброй ночи','Доброй ночи! Хорошего отдыха.']
+ ];
+ for(let repeat=0;repeat<6;repeat++)
+  for(const [q,a] of chat)examples.push('Пользователь: '+q+'\nCracken: '+a+'\n');
+ if(!examples.length)throw Error('No training examples: add data/*.json or check code-skills.js');
+ console.log('Loaded '+examples.length+' training examples.');
+}
 function sample(ctx,batch){const xs=[],ys=[];for(let b=0;b<batch;b++){const row=tokenizer.encode(examples[Math.floor(Math.random()*examples.length)],{bos:true,eos:true});const start=Math.floor(Math.random()*Math.max(1,row.length-ctx));const x=row.slice(start,start+ctx),y=row.slice(start+1,start+ctx+1);while(x.length<ctx)x.push(0);while(y.length<ctx)y.push(0);xs.push(x);ys.push(y);}return {x:xs,y:ys};}
 function snapshot(){return Object.fromEntries(Object.entries(model.vars).map(([k,v])=>[k,Array.from(v.dataSync())]));}
 function checkpoint(){const p={...model.export(),version:3,step:completed,tokenizer:'bpe'};const tmp=path.join(MODEL,'weights.tmp');fs.writeFileSync(tmp,JSON.stringify(p));fs.renameSync(tmp,path.join(MODEL,'weights.json'));}
