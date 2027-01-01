@@ -37,6 +37,13 @@ function corpus(){
 }
 function shuffle(a){const b=a.slice();for(let i=b.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[b[i],b[j]]=[b[j],b[i]];}return b;}
 function sample(rows,ctx){const r=rows[Math.floor(Math.random()*rows.length)],start=Math.floor(Math.random()*Math.max(1,r.length-ctx));const x=r.slice(start,start+ctx),y=r.slice(start+1,start+ctx+1);while(x.length<ctx)x.push(0);while(y.length<ctx)y.push(0);return [x,y];}
+function clipGradients(grads,maxNorm){
+ const names=Object.keys(grads),values=names.map(n=>grads[n]);
+ const norm=tf.tidy(()=>tf.sqrt(tf.addN(values.map(t=>t.square().sum()))).dataSync()[0]);
+ const scale=Math.min(1,maxNorm/(norm+1e-6)),out={};
+ names.forEach(n=>out[n]=tf.tidy(()=>grads[n].mul(scale)));
+ return {grads:out,norm,scale};
+}
 function batch(rows,ctx,size){const xs=[],ys=[];for(let i=0;i<size;i++){const [x,y]=sample(rows,ctx);xs.push(x);ys.push(y);}return {x:tf.tensor2d(xs,[size,ctx],'int32'),y:tf.tensor2d(ys,[size,ctx],'int32')};}
 async function evaluate(model,rows,ctx,size,count){
  let total=0;
@@ -83,11 +90,9 @@ async function main(){
   try{
    const result=tf.variableGrads(()=>model.loss(b.x,b.y),Object.values(model.vars));
    lossValue=result.value.dataSync()[0];
-   const names=Object.keys(result.grads),tensors=names.map(n=>result.grads[n]);
-   const clipped=tf.clipByGlobalNorm(tensors,clip)[0],grads={};
-   names.forEach((n,i)=>grads[n]=clipped[i]);
-   opt.applyGradients(grads);
-   result.value.dispose();Object.values(result.grads).forEach(t=>t.dispose());clipped.forEach(t=>t.dispose());
+   const clipped=clipGradients(result.grads,clip);
+   opt.applyGradients(clipped.grads);
+   result.value.dispose();Object.values(result.grads).forEach(t=>t.dispose());Object.values(clipped.grads).forEach(t=>t.dispose());
   }finally{b.x.dispose();b.y.dispose();}
   if(!Number.isFinite(lossValue))throw Error('Non-finite training loss at step '+(baseStep+step));
   if(step%evalEvery===0||step===1){
