@@ -14,6 +14,6 @@ for (const [relative, content] of Object.entries(files)) {
   const destination = path.resolve(root, relative);
   if (!destination.startsWith(root + path.sep)) throw new Error('Invalid bundled path: ' + relative);
   fs.mkdirSync(path.dirname(destination), { recursive: true });
-  fs.writeFileSync(destination, content, 'utf8');
+  if (!fs.existsSync(destination)) fs.writeFileSync(destination, content, 'utf8');
 }
 console.log('Cracken source restored: ' + Object.keys(files).length + ' files.');
