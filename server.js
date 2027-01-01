@@ -13,8 +13,8 @@ const server=http.createServer(async(req,res)=>{
   try{const b=await body(req),prompt=String(b.message||'').slice(0,12000),history=Array.isArray(b.history)?b.history.slice(-12):[];
    if(b.stream===false)return send(res,200,generate(prompt,history,db));
    res.writeHead(200,{'content-type':'text/event-stream; charset=utf-8','cache-control':'no-cache, no-transform','connection':'keep-alive','x-accel-buffering':'no'});
-   for await(const item of stream(prompt,history,db)){res.write('data: '+JSON.stringify(item)+'\\n\\n');await new Promise(r=>setTimeout(r,12));}
-   res.write('data: [DONE]\\n\\n');res.end();
+   for await(const item of stream(prompt,history,db)){res.write('data: '+JSON.stringify(item)+'\n\n');await new Promise(r=>setTimeout(r,12));}
+   res.write('data: [DONE]\n\n');res.end();
   }catch(e){if(!res.headersSent)send(res,400,{error:e.message});else res.end();}
   return;
  }
