@@ -8,7 +8,7 @@ function readCorpus(){
  const lines=[];
  for(const file of fs.readdirSync(DATA).filter(x=>x.endsWith('.json'))){
   try{const parsed=JSON.parse(fs.readFileSync(path.join(DATA,file),'utf8'));const rows=Array.isArray(parsed)?parsed:(parsed.items||[]);
-   for(const r of rows){if(r.q)lines.push('Вопрос: '+r.q+'\n');if(r.a)lines.push('Ответ: '+r.a+'\n\n');}
+   for(const r of rows){if(r.q&&r.a)lines.push('Пользователь: '+r.q+'\nCracken: '+r.a+'\n\n');}
   }catch(e){console.warn('Пропущен',file,e.message);}
  }
  return lines;
@@ -18,7 +18,7 @@ async function main(){
  const corpus=readCorpus();if(!corpus.length)throw Error('Нет обучающих текстов в data/*.json');
  const tokenizer=Tokenizer.fromTexts(corpus),ids=corpus.flatMap(t=>tokenizer.encode(t,{eos:true}));
  const context=Number(process.env.CRACKEN_CONTEXT)||64;
- const config={vocabSize:tokenizer.vocabSize,context,dim:64,heads:4,layers:2,ff:128};
+ const config={vocabSize:tokenizer.vocabSize,context,dim:96,heads:4,layers:3,ff:192};
  const model=new GPT(config),optimizer=tf.train.adam(Number(process.env.CRACKEN_LR)||0.001);
  const batch=Number(process.env.CRACKEN_BATCH)||8,steps=Number(process.env.CRACKEN_STEPS)||1200;
  console.log('Cracken JS GPT training',JSON.stringify(config),'tokens:',ids.length,'steps:',steps);
