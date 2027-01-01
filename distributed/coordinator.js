@@ -58,7 +58,7 @@ function snapshot(){return Object.fromEntries(Object.entries(model.vars).map(([k
 async function checkpoint(){
  const state=await optimizer.getWeights();
  let saved;
- try{saved=state.map(w=>({name:w.name,shape:w.tensor.shape,values:Array.from(w.tensor.dataSync())}));}
+ try{saved=state.map(w=>({name:w.name,shape:w.tensor.shape,dtype:w.tensor.dtype,values:Array.from(w.tensor.dataSync())}));}
  finally{state.forEach(w=>w.tensor.dispose());}
  const p={...model.export(),version:4,step:completed,tokenizer:'bpe',optimizer:saved};
  fs.mkdirSync(MODEL,{recursive:true});
@@ -68,7 +68,7 @@ async function checkpoint(){
 async function aggregate(){const items=[...pending.values()];pending.clear();if(!items.length)return null;const vars=Object.values(model.vars),byName=new Map(vars.map(v=>[v.name,v])),acc={};for(const item of items)for(const [name,arr] of Object.entries(item.gradients)){if(!byName.has(name))throw Error('Unknown gradient variable '+name);if(!Array.isArray(arr)||arr.length!==byName.get(name).size)throw Error('Invalid gradient size for '+name);if(!acc[name])acc[name]=new Float64Array(arr.length);for(let i=0;i<arr.length;i++){if(!Number.isFinite(arr[i]))throw Error('Non-finite gradient');acc[name][i]+=arr[i];}}const grads={};for(const [name,sum] of Object.entries(acc)){const v=byName.get(name);grads[name]=tf.tensor(Float32Array.from(sum,x=>x/items.length),v.shape);}optimizer.applyGradients(grads);Object.values(grads).forEach(t=>t.dispose());completed++;if(completed%10===0)await checkpoint();round++;return {round,workers:items.length,steps:completed};}
 async function main(){await tf.setBackend('cpu');await tf.ready();loadExamples();const wp=path.join(MODEL,'weights.json'),tp=path.join(MODEL,'tokenizer.json');if(fs.existsSync(wp)&&fs.existsSync(tp)){const saved=JSON.parse(fs.readFileSync(wp,'utf8'));tokenizer=Tokenizer.load(tp);model=new GPT(saved.config);model.import(saved);completed=Number(saved.step)||0;savedOptimizer=saved.optimizer||null;console.log('Loaded checkpoint at step '+completed);}else{tokenizer=Tokenizer.train(examples,Number(process.env.CRACKEN_VOCAB)||4096);tokenizer.save(tp);model=new GPT({vocabSize:tokenizer.vocabSize,context:96,dim:128,heads:4,layers:4,ff:384});const initial={...model.export(),version:3,step:0,tokenizer:'bpe'};fs.writeFileSync(wp,JSON.stringify(initial));console.log('Initialized fresh distributed model; training starts from step 0.');}optimizer=tf.train.adam(Number(process.env.DIST_LR)||0.0002);
  if(Array.isArray(savedOptimizer)&&savedOptimizer.length){
-  const restore=savedOptimizer.map(w=>({name:w.name,tensor:tf.tensor(w.values,w.shape,'float32')}));
+  const restore=savedOptimizer.map(w=>({name:w.name,tensor:tf.tensor(w.values,w.shape,w.dtype||'float32')}));
   try{await optimizer.setWeights(restore);console.log('Restored distributed Adam optimizer state.');}
   catch(e){console.warn('Could not restore distributed Adam state:',e.message);}
   finally{restore.forEach(w=>w.tensor.dispose());}
