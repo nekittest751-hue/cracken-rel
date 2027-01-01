@@ -5,7 +5,7 @@ const {GPT}=require('../model/gpt');
 const {Tokenizer}=require('../model/tokenizer');
 const ROOT=path.join(__dirname,'..'),MODEL=path.join(ROOT,'model');
 const PORT=Number(process.env.DIST_PORT)||Number(process.env.PORT)||8787,MIN_WORKERS=Math.max(1,Number(process.env.DIST_MIN_WORKERS)||1),LEASE_MS=60000,DIST_SECRET=process.env.DIST_SECRET||'';
-let model,optimizer,tokenizer,examples=[],round=0,workers=new Map(),pending=new Map(),activeTasks=new Map(),completed=0,savedOptimizer=null;
+let model,optimizer,tokenizer,examples=[],round=0,workers=new Map(),pending=new Map(),activeTasks=new Map(),completed=0,savedOptimizer=null;\nlet localTraining={running:false,stop:false,step:0,target:0,loss:null,error:null,startedAt:null};
 function send(res,status,obj){res.writeHead(status,{'content-type':'application/json; charset=utf-8','access-control-allow-origin':'*','cache-control':'no-store'});res.end(JSON.stringify(obj));}
 function readBody(req){return new Promise((ok,no)=>{let s='';req.on('data',c=>{s+=c;if(s.length>20*1024*1024){no(Error('Request too large'));req.destroy();}});req.on('end',()=>{try{ok(JSON.parse(s||'{}'));}catch(e){no(e);}});req.on('error',no);});}
 function loadExamples(){
@@ -82,6 +82,53 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://
 try{
 if(DIST_SECRET&&req.method==='POST'&&req.headers['x-cracken-token']!==DIST_SECRET)return send(res,401,{error:'Invalid connector token'});
 if(req.method==='GET'&&u.pathname==='/api/status')return send(res,200,{service:'Cracken Distributed',ready:true,round,steps:completed,connectedWorkers:workers.size,waitingGradients:pending.size,examples:examples.length,architecture:model.config});
+if(req.method==='GET'&&u.pathname==='/api/train/status')return send(res,200,{...localTraining,steps:completed,examples:examples.length});
+if(req.method==='POST'&&u.pathname==='/api/train/start'){
+ const b=await readBody(req);
+ if(localTraining.running)return send(res,409,{error:'Training is already running'});
+ if(activeTasks.size||pending.size)return send(res,409,{error:'Wait for distributed worker tasks to finish before starting local training'});
+ const target=Math.max(1,Math.min(100000,Number(b.steps)||1000));
+ const batchSize=Math.max(1,Math.min(8,Number(b.batch)||2));
+ localTraining={running:true,stop:false,step:0,target,loss:null,error:null,startedAt:Date.now()};
+ (async()=>{
+  try{
+   const rows=examples.map(s=>tokenizer.encode(s,{bos:true,eos:true})).filter(x=>x.length>3);
+   if(!rows.length)throw Error('No encoded training examples');
+   const ctx=model.config.context,clip=Number(process.env.DIST_GRAD_CLIP)||1;
+   for(let n=1;n<=target&&!localTraining.stop;n++){
+    const xs=[],ys=[];
+    for(let k=0;k<batchSize;k++){
+     const row=rows[Math.floor(Math.random()*rows.length)],start=Math.floor(Math.random()*Math.max(1,row.length-ctx));
+     const x=row.slice(start,start+ctx),y=row.slice(start+1,start+ctx+1);
+     while(x.length<ctx)x.push(0);while(y.length<ctx)y.push(0);xs.push(x);ys.push(y);
+    }
+    const tx=tf.tensor2d(xs,[batchSize,ctx],'int32'),ty=tf.tensor2d(ys,[batchSize,ctx],'int32');
+    let result,clipped;
+    try{
+     result=tf.variableGrads(()=>model.loss(tx,ty),Object.values(model.vars));
+     const loss=result.value.dataSync()[0];if(!Number.isFinite(loss))throw Error('Non-finite loss at local step '+n);
+     const names=Object.keys(result.grads),vals=Object.values(result.grads);
+     const norm=tf.tidy(()=>tf.sqrt(tf.addN(vals.map(t=>t.square().sum()))).dataSync()[0]);
+     const scale=Math.min(1,clip/(norm+1e-6));clipped={};
+     names.forEach(name=>clipped[name]=tf.tidy(()=>result.grads[name].mul(scale)));
+     optimizer.applyGradients(clipped);localTraining.loss=loss;
+    }finally{
+     tx.dispose();ty.dispose();
+     if(result){result.value.dispose();Object.values(result.grads).forEach(t=>t.dispose());}
+     if(clipped)Object.values(clipped).forEach(t=>t.dispose());
+    }
+    localTraining.step=n;
+    if(n%10===0||n===target)await checkpoint();
+   }
+  }catch(e){localTraining.error=e.message;}
+  finally{localTraining.running=false;localTraining.stop=false;}
+ })();
+ return send(res,202,{ok:true,target});
+}
+if(req.method==='POST'&&u.pathname==='/api/train/stop'){
+ localTraining.stop=true;return send(res,200,{ok:true,stopping:true});
+}
+
 if(req.method==='POST'&&u.pathname==='/api/import/checkpoint'){
  const b=await readBody(req);
  if(!b||!b.config||!b.weights) return send(res,400,{error:'Invalid checkpoint format'});
@@ -102,7 +149,7 @@ if(req.method==='POST'&&u.pathname==='/api/import/tokenizer'){
 if(req.method==='GET'&&u.pathname==='/api/checkpoint'){const file=path.join(MODEL,'weights.json');res.writeHead(200,{'content-type':'application/json','content-disposition':'attachment; filename=cracken-weights.json','access-control-allow-origin':'*'});return fs.createReadStream(file).pipe(res);}
 if(req.method==='GET'&&u.pathname==='/api/tokenizer'){const file=path.join(MODEL,'tokenizer.json');res.writeHead(200,{'content-type':'application/json','content-disposition':'attachment; filename=cracken-tokenizer.json','access-control-allow-origin':'*'});return fs.createReadStream(file).pipe(res);}
 if(req.method==='POST'&&u.pathname==='/api/worker/register'){const b=await readBody(req),id=crypto.randomUUID();workers.set(id,{name:String(b.name||'Worker').slice(0,80),lastSeen:Date.now()});return send(res,200,{workerId:id,protocol:1});}
-if(req.method==='POST'&&u.pathname==='/api/worker/task'){const b=await readBody(req),id=String(b.workerId||'');if(!workers.has(id))return send(res,403,{error:'Worker not registered'});workers.get(id).lastSeen=Date.now();const taskId=crypto.randomUUID();activeTasks.set(id,{taskId,round,createdAt:Date.now()});return send(res,200,{taskId,round,config:model.config,weights:snapshot(),batch:sample(model.config.context,Number(process.env.DIST_BATCH)||2)});}
+if(req.method==='POST'&&u.pathname==='/api/worker/task'){if(localTraining.running)return send(res,409,{error:'Coordinator is running local training'});const b=await readBody(req),id=String(b.workerId||'');if(!workers.has(id))return send(res,403,{error:'Worker not registered'});workers.get(id).lastSeen=Date.now();const taskId=crypto.randomUUID();activeTasks.set(id,{taskId,round,createdAt:Date.now()});return send(res,200,{taskId,round,config:model.config,weights:snapshot(),batch:sample(model.config.context,Number(process.env.DIST_BATCH)||2)});}
 if(req.method==='POST'&&u.pathname==='/api/worker/gradients'){const b=await readBody(req),id=String(b.workerId||'');if(!workers.has(id))return send(res,403,{error:'Worker not registered'});const task=activeTasks.get(id);if(!task||!b.taskId||b.taskId!==task.taskId)return send(res,409,{error:'Unknown, expired or already submitted task'});if(Date.now()-task.createdAt>LEASE_MS)return send(res,409,{error:'Task expired; request a fresh task'});if(!b.gradients||typeof b.gradients!=='object')return send(res,400,{error:'Missing gradients'});activeTasks.delete(id);pending.set(id,{gradients:b.gradients});workers.get(id).lastSeen=Date.now();let result={accepted:true,waiting:pending.size,required:MIN_WORKERS};if(pending.size>=MIN_WORKERS)result={...result,...await aggregate()};return send(res,200,result);}
 if(req.method==='GET'&&u.pathname==='/'){res.writeHead(200,{'content-type':'text/html; charset=utf-8'});return fs.createReadStream(path.join(__dirname,'worker.html')).pipe(res);}
 return send(res,404,{error:'Not found'});
