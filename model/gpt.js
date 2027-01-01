@@ -29,7 +29,7 @@ class GPT{
    const split=z=>tf.transpose(tf.reshape(tf.matMul(n,this.vars[p+z]),[-1,T,c.heads,d/c.heads]),[0,2,1,3]);
    const q=split('q'),k=split('k'),v=split('v');
    let scores=tf.matMul(q,k,false,true).div(Math.sqrt(d/c.heads));
-   const mask=tf.linalg.bandPart(tf.ones([T,T]),-1,0).reshape([1,1,T,T]);
+   const mask=tf.linalg.bandPart(tf.ones([T,T]),-1,0).reshape([1,1,T,T]).tile([ids.shape[0],c.heads,1,1]);
    scores=tf.where(mask.greater(0),scores,tf.fill(scores.shape,-1e9));
    const a=tf.matMul(tf.softmax(scores,-1),v);
    const merged=tf.reshape(tf.transpose(a,[0,2,1,3]),[-1,T,d]);
