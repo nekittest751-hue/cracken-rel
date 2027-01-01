@@ -5,7 +5,7 @@
   "description": "Cracken 1.0 — native JavaScript BPE Transformer",
   "type": "commonjs",
   "engines": {
-    "node": ">=20"
+    "node": "22.x"
   },
   "scripts": {
     "unpack": "node bootstrap.js",
