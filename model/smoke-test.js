@@ -16,7 +16,9 @@ async function main(){
  const target=tf.tensor2d([[4,5,2,0,0,0,0,0]],[1,8],'int32');
  const optimizer=tf.train.adam(0.0002);
  const result=tf.variableGrads(()=>model.loss(input,target),Object.values(model.vars));
- const names=Object.keys(result.grads),clipped=tf.clipByGlobalNorm(names.map(n=>result.grads[n]),1.0)[0],grads={};
+ const names=Object.keys(result.grads),original=names.map(n=>result.grads[n]);
+ const norm=tf.tidy(()=>tf.sqrt(tf.addN(original.map(t=>t.square().sum()))).dataSync()[0]);
+ const scale=Math.min(1,1.0/(norm+1e-6)),clipped=names.map(n=>tf.tidy(()=>result.grads[n].mul(scale))),grads={};
  names.forEach((name,i)=>grads[name]=clipped[i]);
  optimizer.applyGradients(grads);
  const value=result.value.dataSync()[0];
