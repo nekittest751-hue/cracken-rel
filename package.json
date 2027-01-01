@@ -9,8 +9,12 @@
   },
   "scripts": {
     "unpack": "node bootstrap.js",
-    "build": "node bootstrap.js && node scripts/build-db.js",
+    "build": "node bootstrap.js && node scripts/build-db.js && node model/train.js",
     "start": "node server.js",
-    "test": "node bootstrap.js && node scripts/build-db.js && node test.js"
+    "test": "node bootstrap.js && node scripts/build-db.js && node test.js",
+    "train": "node model/train.js"
+  },
+  "dependencies": {
+    "@tensorflow/tfjs": "^4.22.0"
   }
 }
