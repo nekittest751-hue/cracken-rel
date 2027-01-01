@@ -4,7 +4,7 @@ const tf=require('@tensorflow/tfjs');
 const {GPT}=require('../model/gpt');
 const {Tokenizer}=require('../model/tokenizer');
 const ROOT=path.join(__dirname,'..'),MODEL=path.join(ROOT,'model');
-const PORT=Number(process.env.DIST_PORT)||8787,MIN_WORKERS=Math.max(1,Number(process.env.DIST_MIN_WORKERS)||1),LEASE_MS=60000;
+const PORT=Number(process.env.DIST_PORT)||Number(process.env.PORT)||8787,MIN_WORKERS=Math.max(1,Number(process.env.DIST_MIN_WORKERS)||1),LEASE_MS=60000,DIST_SECRET=process.env.DIST_SECRET||'';
 let model,optimizer,tokenizer,examples=[],round=0,workers=new Map(),pending=new Map(),completed=0;
 function send(res,status,obj){res.writeHead(status,{'content-type':'application/json; charset=utf-8','access-control-allow-origin':'*','cache-control':'no-store'});res.end(JSON.stringify(obj));}
 function readBody(req){return new Promise((ok,no)=>{let s='';req.on('data',c=>{s+=c;if(s.length>20*1024*1024){no(Error('Request too large'));req.destroy();}});req.on('end',()=>{try{ok(JSON.parse(s||'{}'));}catch(e){no(e);}});req.on('error',no);});}
@@ -16,6 +16,7 @@ async function aggregate(){const items=[...pending.values()];pending.clear();if(
 async function main(){await tf.setBackend('cpu');await tf.ready();const wp=path.join(MODEL,'weights.json'),tp=path.join(MODEL,'tokenizer.json');if(!fs.existsSync(wp)||!fs.existsSync(tp))throw Error('Train Cracken first: model/weights.json and model/tokenizer.json are required.');const saved=JSON.parse(fs.readFileSync(wp,'utf8'));tokenizer=Tokenizer.load(tp);model=new GPT(saved.config);model.import(saved);optimizer=tf.train.adam(Number(process.env.DIST_LR)||0.0002);loadExamples();
 const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://localhost');if(req.method==='OPTIONS'){res.writeHead(204,{'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'content-type'});return res.end();}
 try{
+if(DIST_SECRET&&req.method==='POST'&&req.headers['x-cracken-token']!==DIST_SECRET)return send(res,401,{error:'Invalid connector token'});
 if(req.method==='GET'&&u.pathname==='/api/status')return send(res,200,{service:'Cracken Distributed',ready:true,round,steps:completed,connectedWorkers:workers.size,waitingGradients:pending.size,examples:examples.length,architecture:model.config});
 if(req.method==='POST'&&u.pathname==='/api/worker/register'){const b=await readBody(req),id=crypto.randomUUID();workers.set(id,{name:String(b.name||'Worker').slice(0,80),lastSeen:Date.now()});return send(res,200,{workerId:id,protocol:1});}
 if(req.method==='POST'&&u.pathname==='/api/worker/task'){const b=await readBody(req),id=String(b.workerId||'');if(!workers.has(id))return send(res,403,{error:'Worker not registered'});workers.get(id).lastSeen=Date.now();return send(res,200,{taskId:crypto.randomUUID(),round,config:model.config,weights:snapshot(),batch:sample(model.config.context,Number(process.env.DIST_BATCH)||2)});}
