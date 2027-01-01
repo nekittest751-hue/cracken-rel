@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs');
 const RESERVED=['<pad>','<bos>','<eos>','<unk>'];
-const WORD_RE=/[\\p{L}\\p{N}_]+|[^\\s]/gu;
+const WORD_RE=/\\s+|[\\p{L}\\p{N}_]+|[^\\s]/gu;
 class Tokenizer{
  constructor(tokens=RESERVED,merges=[]){
   this.tokens=[...RESERVED,...tokens.filter(x=>!RESERVED.includes(x))];
