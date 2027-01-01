@@ -58,8 +58,8 @@ function snapshot(){return Object.fromEntries(Object.entries(model.vars).map(([k
 async function checkpoint(){
  const state=await optimizer.getWeights();
  let saved;
- try{saved=state.map(w=>({name:w.name,shape:w.tensor.shape,dtype:w.tensor.dtype,values:Array.from(w.tensor.dataSync())}));}
- finally{state.forEach(w=>w.tensor.dispose());}
+ try{saved=state.map(w=>{const copy=w.tensor.clone();try{return {name:w.name,shape:copy.shape,dtype:copy.dtype,values:Array.from(copy.dataSync())};}finally{copy.dispose();}});}
+ finally{/* Preserve optimizer-owned tensors returned by getWeights. */}
  const p={...model.export(),version:4,step:completed,tokenizer:'bpe',optimizer:saved};
  fs.mkdirSync(MODEL,{recursive:true});
  const tmp=path.join(MODEL,'weights.tmp');fs.writeFileSync(tmp,JSON.stringify(p));fs.renameSync(tmp,path.join(MODEL,'weights.json'));
