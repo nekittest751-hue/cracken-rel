@@ -26,7 +26,7 @@ async function main(){
  const context=Number(process.env.CRACKEN_CONTEXT)||64;
  const config={vocabSize:tokenizer.vocabSize,context,dim:96,heads:4,layers:3,ff:192};
  const model=new GPT(config),optimizer=tf.train.adam(Number(process.env.CRACKEN_LR)||0.001);
- const batch=Number(process.env.CRACKEN_BATCH)||8,steps=Number(process.env.CRACKEN_STEPS)||1200;
+ const batch=Number(process.env.CRACKEN_BATCH)||8,steps=Number(process.env.CRACKEN_STEPS)||300;
  console.log('Cracken JS GPT training',JSON.stringify(config),'tokens:',ids.length,'steps:',steps);
  for(let step=1;step<=steps;step++){
   const xs=[],ys=[];
