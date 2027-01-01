@@ -13,7 +13,7 @@ npm start
 
 ## Архитектура модели
 
-1. **Tokenizer** — превращает текст в идентификаторы символов.
+1. **Tokenizer** — собственный BPE-токенизатор объединяет частые последовательности символов в токены.
 2. **Token/position embeddings** — кодируют символы и их позиции.
 3. **Decoder blocks** — causal multi-head self-attention, residual connections, layer normalization и feed-forward слои.
 4. **Next-token objective** — обучение предсказывать следующий символ через Adam.
@@ -33,22 +33,30 @@ npm start
 
 Cracken больше не использует внешние LLM API. В каталоге `model/` находится собственная decoder-only Transformer-модель на TensorFlow.js:
 
-- символьный токенизатор с BOS/EOS/UNK;
+- BPE-токенизатор с BOS/EOS/UNK;
 - token и position embeddings;
 - causal multi-head self-attention;
 - residual connections и layer normalization;
 - feed-forward блоки;
 - обучение предсказанию следующего токена через Adam;
+- gradient clipping для ограничения взрывных градиентов;
+- validation loss на отдельной отложенной части корпуса;
+- checkpoint с весами модели и состоянием Adam для продолжения обучения без сброса momentum.
 - локальная генерация из собственных весов.
 
 ### Обучение
 
 `npm run build` собирает базу знаний и обучает модель из текстовых пар в `data/*.json`. Настройки:
 
-- `CRACKEN_STEPS` — число шагов (по умолчанию 300);
-- `CRACKEN_BATCH` — размер batch (по умолчанию 8);
-- `CRACKEN_CONTEXT` — длина контекста (по умолчанию 64);
-- `CRACKEN_LR` — learning rate (по умолчанию 0.001).
+- `CRACKEN_STEPS` — число дополнительных шагов за запуск (по умолчанию 1200);
+- `CRACKEN_BATCH` — размер batch (по умолчанию 4);
+- `CRACKEN_CONTEXT` — длина контекста (по умолчанию 96);
+- `CRACKEN_LR` — learning rate (по умолчанию 0.0002);
+- `CRACKEN_GRAD_CLIP` — порог global gradient clipping (по умолчанию 1.0);
+- `CRACKEN_EVAL_EVERY` — частота validation (по умолчанию 100 шагов);
+- `CRACKEN_SAVE_EVERY` — частота checkpoint (по умолчанию 100 шагов).
+
+Для продолжения обучения выставь `CRACKEN_RESUME=1`. Если checkpoint создан новой версией train.js, восстановятся и веса, и состояние Adam. Старые checkpoint без `optimizer` продолжат обучение с новым Adam, сохранив веса.
 
 После обучения создаются `model/tokenizer.json` и `model/weights.json`. Они нужны runtime для локальной генерации.
 
