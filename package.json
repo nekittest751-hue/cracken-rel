@@ -12,8 +12,7 @@
     "build": "node bootstrap.js && node scripts/build-db.js",
     "start": "node server.js",
     "test": "node bootstrap.js && node scripts/build-db.js && node test.js",
-    "train": "node bootstrap.js && node scripts/build-db.js && node model/train.js",
-    "train:resume": "node model/train.js"
+    "train": "node bootstrap.js && node scripts/build-db.js && node model/train.js"
   },
   "dependencies": {
     "@tensorflow/tfjs": "^4.22.0"
