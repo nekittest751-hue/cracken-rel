@@ -12,7 +12,8 @@
     "build": "node bootstrap.js && node scripts/build-db.js && node model/train.js",
     "start": "node server.js",
     "test": "node bootstrap.js && node scripts/build-db.js && node model/smoke-test.js",
-    "train": "node bootstrap.js && node scripts/build-db.js && node model/train.js"
+    "train": "node bootstrap.js && node scripts/build-db.js && node model/train.js",
+    "distributed": "node distributed/coordinator.js"
   },
   "dependencies": {
     "@tensorflow/tfjs": "^4.22.0"
