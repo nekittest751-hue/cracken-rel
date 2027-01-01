@@ -54,7 +54,7 @@ class GPT{
  loss(input,target){
   return tf.tidy(()=>{
    const logits=this.forward(input),flat=tf.reshape(logits,[-1,this.config.vocabSize]);
-   const labels=tf.reshape(target,[-1]).toInt(),mask=labels.notEqual(0).toFloat();
+   const labels=tf.reshape(target,[-1]).toInt(),mask=labels.greater(0).toFloat();
    const one=tf.oneHot(labels,this.config.vocabSize);
    const tokenLoss=tf.neg(tf.sum(tf.logSoftmax(flat).mul(one),-1));
    return tf.sum(tokenLoss.mul(mask)).div(tf.maximum(tf.sum(mask),1));
