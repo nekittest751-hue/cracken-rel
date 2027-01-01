@@ -50,14 +50,14 @@ async function main(){
  if(config.vocabSize!==tokenizer.vocabSize)throw Error('Tokenizer and checkpoint vocab mismatch; disable CRACKEN_RESUME.');
  const cut=Math.max(1,Math.floor(seq.length*.95)),train=seq.slice(0,cut),valid=seq.slice(cut);
  const model=new GPT(config);if(previous)model.import(previous);
- const opt=tf.train.adam(Number(process.env.CRACKEN_LR)||0.0002),batch=Number(process.env.CRACKEN_BATCH)||4,steps=Number(process.env.CRACKEN_STEPS)||1200;
+ const opt=tf.train.adam(Number(process.env.CRACKEN_LR)||0.0002),batch=Number(process.env.CRACKEN_BATCH)||4,steps=Number(process.env.CRACKEN_STEPS)||1200,baseStep=previous?.step||0;
  console.log('Cracken training',JSON.stringify(config),'examples',train.length,'validation',valid.length,'steps',steps);
- function save(step){const p=model.export();p.version=3;p.step=step;p.tokenizer='bpe';const tmp=WEIGHTS+'.tmp';fs.writeFileSync(tmp,JSON.stringify(p));fs.renameSync(tmp,WEIGHTS);console.log('CHECKPOINT',step,'saved');}
+ function save(step){const p=model.export();p.version=3;p.step=baseStep+step;p.tokenizer='bpe';const tmp=WEIGHTS+'.tmp';fs.writeFileSync(tmp,JSON.stringify(p));fs.renameSync(tmp,WEIGHTS);console.log('CHECKPOINT',step,'saved');}
  for(let step=1;step<=steps;step++){
   const xs=[],ys=[];for(let b=0;b<batch;b++){const [x,y]=sample(train,ctx);xs.push(x);ys.push(y);}
   const x=tf.tensor2d(xs,[batch,ctx],'int32'),y=tf.tensor2d(ys,[batch,ctx],'int32');
   const loss=opt.minimize(()=>model.loss(x,y),true),trainLoss=loss?loss.dataSync()[0]:NaN;x.dispose();y.dispose();if(loss)loss.dispose();
-  if(step%50===0){const [vx,vy]=sample(valid.length?valid:train,ctx);const val=tf.tidy(()=>{const a=tf.tensor2d([vx],[1,ctx],'int32'),b=tf.tensor2d([vy],[1,ctx],'int32');return model.loss(a,b).dataSync()[0];});console.log('STEP',step+'/'+steps,'train_loss',trainLoss.toFixed(4),'validation_loss',val.toFixed(4));}
+  if(step%50===0){const [vx,vy]=sample(valid.length?valid:train,ctx);const val=tf.tidy(()=>{const a=tf.tensor2d([vx],[1,ctx],'int32'),b=tf.tensor2d([vy],[1,ctx],'int32');return model.loss(a,b).dataSync()[0];});console.log('STEP',(baseStep+step)+' (+'+step+'/'+steps+')','train_loss',trainLoss.toFixed(4),'validation_loss',val.toFixed(4));}
   if(step%100===0||step===steps)save(step);
  }
  model.dispose();opt.dispose();console.log('TRAINING COMPLETE');
