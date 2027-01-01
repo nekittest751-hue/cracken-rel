@@ -65,7 +65,7 @@ async function checkpoint(){
  const tmp=path.join(MODEL,'weights.tmp');fs.writeFileSync(tmp,JSON.stringify(p));fs.renameSync(tmp,path.join(MODEL,'weights.json'));
  console.log('Distributed checkpoint saved at step '+completed+' (Adam state included).');
 }
-async function aggregate(){const items=[...pending.values()];pending.clear();if(!items.length)return null;const vars=Object.values(model.vars),byName=new Map(vars.map(v=>[v.name,v])),acc={};for(const item of items)for(const [name,arr] of Object.entries(item.gradients)){if(!byName.has(name))throw Error('Unknown gradient variable '+name);if(!Array.isArray(arr)||arr.length!==byName.get(name).size)throw Error('Invalid gradient size for '+name);if(!acc[name])acc[name]=new Float64Array(arr.length);for(let i=0;i<arr.length;i++){if(!Number.isFinite(arr[i]))throw Error('Non-finite gradient');acc[name][i]+=arr[i];}}const grads={};for(const [name,sum] of Object.entries(acc)){const v=byName.get(name);grads[name]=tf.tensor(Float32Array.from(sum,x=>x/items.length),v.shape);}
+async function aggregate(){const items=[...pending.values()];pending.clear();if(!items.length)return null;const byName=new Map(Object.entries(model.vars)),acc={};for(const item of items)for(const [name,arr] of Object.entries(item.gradients)){if(!byName.has(name))throw Error('Unknown gradient variable '+name);if(!Array.isArray(arr)||arr.length!==byName.get(name).size)throw Error('Invalid gradient size for '+name);if(!acc[name])acc[name]=new Float64Array(arr.length);for(let i=0;i<arr.length;i++){if(!Number.isFinite(arr[i]))throw Error('Non-finite gradient');acc[name][i]+=arr[i];}}const grads={};for(const [name,sum] of Object.entries(acc)){const v=byName.get(name);grads[name]=tf.tensor(Float32Array.from(sum,x=>x/items.length),v.shape);}
 const gradNames=Object.keys(grads),gradValues=Object.values(grads);
 const norm=tf.tidy(()=>tf.sqrt(tf.addN(gradValues.map(t=>t.square().sum()))).dataSync()[0]);
 const clip=Number(process.env.DIST_GRAD_CLIP)||1.0,scale=Math.min(1,clip/(norm+1e-6)),clipped={};
@@ -82,6 +82,23 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://
 try{
 if(DIST_SECRET&&req.method==='POST'&&req.headers['x-cracken-token']!==DIST_SECRET)return send(res,401,{error:'Invalid connector token'});
 if(req.method==='GET'&&u.pathname==='/api/status')return send(res,200,{service:'Cracken Distributed',ready:true,round,steps:completed,connectedWorkers:workers.size,waitingGradients:pending.size,examples:examples.length,architecture:model.config});
+if(req.method==='POST'&&u.pathname==='/api/import/checkpoint'){
+ const b=await readBody(req);
+ if(!b||!b.config||!b.weights) return send(res,400,{error:'Invalid checkpoint format'});
+ if(JSON.stringify(b.config)!==JSON.stringify(model.config)) return send(res,409,{error:'Checkpoint architecture does not match coordinator model'});
+ for(const [name,v] of Object.entries(model.vars)) if(!Array.isArray(b.weights[name])||b.weights[name].length!==v.size||b.weights[name].some(x=>!Number.isFinite(x))) return send(res,400,{error:'Invalid tensor: '+name});
+ model.import({weights:b.weights}); completed=Number.isSafeInteger(b.step)&&b.step>=0?b.step:completed;
+ if(Array.isArray(b.optimizer)){const restore=b.optimizer.map(w=>({name:w.name,tensor:tf.tensor(w.values,w.shape,w.dtype||'float32')}));try{await optimizer.setWeights(restore);savedOptimizer=b.optimizer;}finally{restore.forEach(w=>w.tensor.dispose());}}
+ await checkpoint(); return send(res,200,{ok:true,step:completed});
+}
+if(req.method==='POST'&&u.pathname==='/api/import/tokenizer'){
+ const b=await readBody(req);
+ if(!Array.isArray(b.tokens)||!Array.isArray(b.merges)||b.tokens.length!==model.config.vocabSize) return send(res,409,{error:'Tokenizer vocabulary size must match model vocabSize'});
+ const tmp=path.join(MODEL,'tokenizer.import.tmp');fs.writeFileSync(tmp,JSON.stringify(b));
+ try{Tokenizer.load(tmp);fs.renameSync(tmp,path.join(MODEL,'tokenizer.json'));tokenizer=Tokenizer.load(path.join(MODEL,'tokenizer.json'));}
+ catch(e){if(fs.existsSync(tmp))fs.unlinkSync(tmp);throw e;}
+ return send(res,200,{ok:true,vocabSize:tokenizer.vocabSize});
+}
 if(req.method==='GET'&&u.pathname==='/api/checkpoint'){const file=path.join(MODEL,'weights.json');res.writeHead(200,{'content-type':'application/json','content-disposition':'attachment; filename=cracken-weights.json','access-control-allow-origin':'*'});return fs.createReadStream(file).pipe(res);}
 if(req.method==='GET'&&u.pathname==='/api/tokenizer'){const file=path.join(MODEL,'tokenizer.json');res.writeHead(200,{'content-type':'application/json','content-disposition':'attachment; filename=cracken-tokenizer.json','access-control-allow-origin':'*'});return fs.createReadStream(file).pipe(res);}
 if(req.method==='POST'&&u.pathname==='/api/worker/register'){const b=await readBody(req),id=crypto.randomUUID();workers.set(id,{name:String(b.name||'Worker').slice(0,80),lastSeen:Date.now()});return send(res,200,{workerId:id,protocol:1});}
