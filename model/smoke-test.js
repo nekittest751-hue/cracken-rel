@@ -14,8 +14,21 @@ async function main(){
  const model=new GPT({vocabSize:tokenizer.vocabSize,context:8,dim:16,heads:4,layers:1,ff:32});
  const input=tf.tensor2d([[1,4,5,0,0,0,0,0]],[1,8],'int32');
  const target=tf.tensor2d([[4,5,2,0,0,0,0,0]],[1,8],'int32');
- const value=model.loss(input,target).dataSync()[0];
+ const optimizer=tf.train.adam(0.0002);
+ const result=tf.variableGrads(()=>model.loss(input,target),Object.values(model.vars));
+ const names=Object.keys(result.grads),clipped=tf.clipByGlobalNorm(names.map(n=>result.grads[n]),1.0)[0],grads={};
+ names.forEach((name,i)=>grads[name]=clipped[i]);
+ optimizer.applyGradients(grads);
+ const value=result.value.dataSync()[0];
  if(!Number.isFinite(value))throw new Error('GPT loss is not finite');
+ result.value.dispose();Object.values(result.grads).forEach(t=>t.dispose());clipped.forEach(t=>t.dispose());
+ const state=await optimizer.getWeights();
+ if(!state.length)throw new Error('Adam optimizer state was not created');
+ const serialized=state.map(w=>({name:w.name,shape:w.tensor.shape,values:Array.from(w.tensor.dataSync())}));
+ state.forEach(w=>w.tensor.dispose());
+ const restored=tf.train.adam(0.0002),restore=serialized.map(w=>({name:w.name,tensor:tf.tensor(w.values,w.shape)}));
+ await restored.setWeights(restore);restore.forEach(w=>w.tensor.dispose());
+ restored.dispose();optimizer.dispose();
  input.dispose();target.dispose();model.dispose();
  const weights=path.join(__dirname,'weights.json');
  if(fs.existsSync(weights)){
