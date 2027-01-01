@@ -17,4 +17,5 @@ jobs:
         with:
           node-version: 22
       - run: npm install
+      - run: node --check model/train.js && node --check model/gpt.js && node --check distributed/coordinator.js && node --check server.js
       - run: npm test
