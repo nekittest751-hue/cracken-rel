@@ -52,8 +52,8 @@ async function evaluate(model,rows,ctx,size,count){
 }
 async function optimizerState(opt){
  const list=await opt.getWeights();
- try{return list.map(w=>({name:w.name,shape:w.tensor.shape,dtype:w.tensor.dtype,values:Array.from(w.tensor.dataSync())}));}
- finally{list.forEach(w=>w.tensor.dispose());}
+ try{return list.map(w=>{const copy=w.tensor.clone();try{return {name:w.name,shape:copy.shape,dtype:copy.dtype,values:Array.from(copy.dataSync())};}finally{copy.dispose();}});}
+ finally{/* getWeights may expose optimizer-owned tensors; do not dispose them. */}
 }
 async function restoreOptimizer(opt,saved){
  if(!Array.isArray(saved)||!saved.length)return false;
