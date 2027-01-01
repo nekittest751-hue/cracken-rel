@@ -1,0 +1,16 @@
+{
+  "name": "cracken-rel",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cracken 1.0 — lightweight JavaScript reasoning and retrieval model",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "unpack": "node bootstrap.js",
+    "build": "node bootstrap.js && node scripts/build-db.js",
+    "start": "node server.js",
+    "test": "node bootstrap.js && node scripts/build-db.js && node test.js"
+  }
+}
