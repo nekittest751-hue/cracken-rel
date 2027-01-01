@@ -31,7 +31,7 @@ async function main(){
   const input=tf.tensor2d(xs,[batch,context],'int32'),target=tf.tensor2d(ys,[batch,context],'int32');
   const result=optimizer.minimize(()=>model.loss(input,target),true);
   input.dispose();target.dispose();if(result)result.dispose();
-  if(step%100===0)console.log('step',step,'loss', (await tf.tidy(()=>model.loss(tf.tensor2d([ids.slice(0,context)]),tf.tensor2d([ids.slice(1,context+1)])).data()))[0].toFixed(4));
+  if(step%100===0){const probe=tf.tidy(()=>{const a=tf.tensor2d([ids.slice(0,context)],[1,context],'int32'),b=tf.tensor2d([ids.slice(1,context+1)],[1,context],'int32');const value=model.loss(a,b).dataSync()[0];a.dispose();b.dispose();return value;});console.log('step',step,'loss',probe.toFixed(4));}
  }
  const payload=model.export();payload.version=1;tokenizer.save(path.join(__dirname,'tokenizer.json'));
  fs.writeFileSync(OUT,JSON.stringify(payload));
