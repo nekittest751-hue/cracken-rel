@@ -24,9 +24,9 @@ async function main(){
  result.value.dispose();Object.values(result.grads).forEach(t=>t.dispose());clipped.forEach(t=>t.dispose());
  const state=await optimizer.getWeights();
  if(!state.length)throw new Error('Adam optimizer state was not created');
- const serialized=state.map(w=>({name:w.name,shape:w.tensor.shape,values:Array.from(w.tensor.dataSync())}));
+ const serialized=state.map(w=>({name:w.name,shape:w.tensor.shape,dtype:w.tensor.dtype,values:Array.from(w.tensor.dataSync())}));
  state.forEach(w=>w.tensor.dispose());
- const restored=tf.train.adam(0.0002),restore=serialized.map(w=>({name:w.name,tensor:tf.tensor(w.values,w.shape)}));
+ const restored=tf.train.adam(0.0002),restore=serialized.map(w=>({name:w.name,tensor:tf.tensor(w.values,w.shape,w.dtype||'float32')}));
  await restored.setWeights(restore);restore.forEach(w=>w.tensor.dispose());
  restored.dispose();optimizer.dispose();
  input.dispose();target.dispose();model.dispose();
