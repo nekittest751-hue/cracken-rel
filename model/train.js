@@ -14,7 +14,7 @@ function readCorpus(){
  }
  for(const [language,pack] of Object.entries(codeSkills.packs)){
   for(const item of pack.instructions){
-   lines.push('Пользователь: Объясни '+language+' '+item.topic+'. '+item.keywords+'\\nCracken: '+item.instruction+' Пример: '+item.example+'\\n\\n');
+   lines.push('Пользователь: Объясни '+language+' '+item.topic+'. '+item.keywords+'\nCracken: '+item.instruction+' Пример: '+item.example+'\n\n');
   }
  }
  return lines;
