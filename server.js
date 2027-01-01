@@ -31,14 +31,20 @@ const server=http.createServer(async(req,res)=>{
    if(!prompt.trim())return send(res,400,{error:'Пустое сообщение'});
    const model=await nativeModel.load();
    if(model){
-    const text=await answer(prompt,history);
-    if(b.stream===false)return send(res,200,{text,engine:'native-js-transformer'});
+    if(b.stream===false){
+     const text=await answer(prompt,history);
+     return send(res,200,{text,engine:'native-js-transformer'});
+    }
     res.writeHead(200,{'content-type':'text/event-stream; charset=utf-8','cache-control':'no-cache, no-transform','connection':'keep-alive','x-accel-buffering':'no'});
-    for(let i=0;i<text.length;i+=5){event(res,{token:text.slice(i,i+5),engine:'native-js-transformer'});if(i%50===0)await new Promise(r=>setTimeout(r,5));}
+    res.flushHeaders?.();
+    for await(const token of nativeModel.generateStream(prompt,history,{maxTokens:220,temperature:0.82,topK:32})){
+     event(res,{token,engine:'native-js-transformer'});
+    }
     event(res,{meta:{engine:'native-js-transformer'}});event(res,'[DONE]');res.end();return;
    }
    if(b.stream===false)return send(res,200,{...generate(prompt,history,db),engine:'fallback-rules',warning:'Собственные веса модели ещё не обучены или не найдены.'});
    res.writeHead(200,{'content-type':'text/event-stream; charset=utf-8','cache-control':'no-cache, no-transform','connection':'keep-alive','x-accel-buffering':'no'});
+   res.flushHeaders?.();
    for await(const item of stream(prompt,history,db))event(res,item);
    event(res,{notice:'native-model-not-trained'});event(res,'[DONE]');res.end();return;
   }catch(e){if(!res.headersSent)return send(res,500,{error:e.message});event(res,{error:e.message});res.end();}
