@@ -61,7 +61,15 @@ class GPT{
   });
  }
  export(){const out={config:this.config,weights:{}};for(const [k,v] of Object.entries(this.vars))out.weights[k]=Array.from(v.dataSync());return out;}
- import(data){for(const [k,values] of Object.entries(data.weights)){if(this.vars[k])this.vars[k].assign(tf.tensor(values,this.vars[k].shape));}}
+ import(data){
+  if(!data||!data.weights)throw new Error('Checkpoint has no weights');
+  for(const [name,variable] of Object.entries(this.vars)){
+   const values=data.weights[name];
+   if(!Array.isArray(values)||values.length!==variable.size)throw new Error('Invalid or missing checkpoint tensor: '+name);
+   const tensor=tf.tensor(values,variable.shape,'float32');
+   try{variable.assign(tensor);}finally{tensor.dispose();}
+  }
+ }
  dispose(){Object.values(this.vars).forEach(v=>v.dispose());}
 }
 module.exports={GPT};
