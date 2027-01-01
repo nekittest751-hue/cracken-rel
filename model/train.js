@@ -3,6 +3,7 @@ const fs=require('node:fs'),path=require('node:path');
 const tf=require('@tensorflow/tfjs');
 const {Tokenizer}=require('./tokenizer');
 const {GPT}=require('./gpt');
+const codeSkills=require('../code-skills');
 const ROOT=path.join(__dirname,'..'),DATA=path.join(ROOT,'data'),OUT=path.join(__dirname,'weights.json');
 function readCorpus(){
  const lines=[];
@@ -10,6 +11,11 @@ function readCorpus(){
   try{const parsed=JSON.parse(fs.readFileSync(path.join(DATA,file),'utf8'));const rows=Array.isArray(parsed)?parsed:(parsed.items||[]);
    for(const r of rows){if(r.q&&r.a)lines.push('Пользователь: '+r.q+'\nCracken: '+r.a+'\n\n');}
   }catch(e){console.warn('Пропущен',file,e.message);}
+ }
+ for(const [language,pack] of Object.entries(codeSkills.packs)){
+  for(const item of pack.instructions){
+   lines.push('Пользователь: Объясни '+language+' '+item.topic+'. '+item.keywords+'\\nCracken: '+item.instruction+' Пример: '+item.example+'\\n\\n');
+  }
  }
  return lines;
 }
@@ -31,7 +37,7 @@ async function main(){
   const input=tf.tensor2d(xs,[batch,context],'int32'),target=tf.tensor2d(ys,[batch,context],'int32');
   const result=optimizer.minimize(()=>model.loss(input,target),true);
   input.dispose();target.dispose();if(result)result.dispose();
-  if(step%100===0){const probe=tf.tidy(()=>{const a=tf.tensor2d([ids.slice(0,context)],[1,context],'int32'),b=tf.tensor2d([ids.slice(1,context+1)],[1,context],'int32');const value=model.loss(a,b).dataSync()[0];a.dispose();b.dispose();return value;});console.log('step',step,'loss',probe.toFixed(4));}
+  if(step%100===0){const probe=tf.tidy(()=>{const a=tf.tensor2d([ids.slice(0,context)],[1,context],'int32'),b=tf.tensor2d([ids.slice(1,context+1)],[1,context],'int32');return model.loss(a,b).dataSync()[0];});console.log('step',step,'loss',probe.toFixed(4));}
  }
  const payload=model.export();payload.version=1;tokenizer.save(path.join(__dirname,'tokenizer.json'));
  fs.writeFileSync(OUT,JSON.stringify(payload));
