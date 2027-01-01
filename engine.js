@@ -85,8 +85,8 @@ function compose(prompt,history,db){
   }
  }
  else text='Я уловил тему: «'+s+'». Могу обсудить её, помочь с решением или вместе развить мысль. Сейчас мне не хватает одного кусочка контекста, чтобы не выдумывать детали: что для тебя здесь самое важное?';
- if(hits.length&&hits[0].a&&p.intent!=='daily')text=hits[0].a;
- return {plan:p,text};
+ if(hits.length&&hits[0].a&&p.intent!=='daily'&&p.intent!=='programming')text=hits[0].a;
+ return {plan:p,text,codeSkills:p.intent==='programming'?codeSkills.search(s,6):[]};
 }
 function generate(prompt,history=[],db=[]){const result=compose(prompt,history,db);return {...result,title:titleFor(prompt)};}
 function validateToken(token,previous,remaining){
