@@ -15,8 +15,17 @@ function send(res,status,obj){res.writeHead(status,{'content-type':'application/
 function body(req){return new Promise((resolve,reject)=>{let s='';req.on('data',c=>{s+=c;if(s.length>1000000)reject(Error('Request too large'));});req.on('end',()=>{try{resolve(JSON.parse(s||'{}'));}catch(e){reject(e);}});req.on('error',reject);});}
 function cleanHistory(h){return (Array.isArray(h)?h:[]).filter(x=>x&&['user','assistant'].includes(x.role)&&typeof x.content==='string').slice(-12).map(x=>({role:x.role,content:x.content.slice(0,12000)}));}
 function event(res,obj){res.write('data: '+JSON.stringify(obj)+'\n\n');}
-async function answer(prompt,history){
- const text=await nativeModel.generate(prompt,history,{maxTokens:220,temperature:0.82,topK:32});
+const EFFORTS={
+ low:{maxTokens:80,temperature:0.72,topK:16},
+ medium:{maxTokens:160,temperature:0.78,topK:24},
+ high:{maxTokens:260,temperature:0.80,topK:32},
+ extra_high:{maxTokens:380,temperature:0.82,topK:40},
+ max:{maxTokens:520,temperature:0.84,topK:48},
+ maxthink:{maxTokens:700,temperature:0.82,topK:48}
+};
+function generationOptions(value){return EFFORTS[String(value||'medium').toLowerCase()]||EFFORTS.medium;}
+async function answer(prompt,history,options){
+ const text=await nativeModel.generate(prompt,history,options);
  return text||'Я пока не смог сформировать ответ. Попробуй переформулировать вопрос.';
 }
 const server=http.createServer(async(req,res)=>{
@@ -27,17 +36,17 @@ const server=http.createServer(async(req,res)=>{
  }
  if(req.method==='POST'&&url.pathname==='/api/chat'){
   try{
-   const b=await body(req),prompt=String(b.message||'').slice(0,12000),history=cleanHistory(b.history);
+   const b=await body(req),prompt=String(b.message||'').slice(0,12000),history=cleanHistory(b.history),options=generationOptions(b.effort);
    if(!prompt.trim())return send(res,400,{error:'Пустое сообщение'});
    const model=await nativeModel.load();
    if(model){
     if(b.stream===false){
-     const text=await answer(prompt,history);
+     const text=await answer(prompt,history,options);
      return send(res,200,{text,engine:'native-js-transformer'});
     }
     res.writeHead(200,{'content-type':'text/event-stream; charset=utf-8','cache-control':'no-cache, no-transform','connection':'keep-alive','x-accel-buffering':'no'});
     res.flushHeaders?.();
-    for await(const token of nativeModel.generateStream(prompt,history,{maxTokens:220,temperature:0.82,topK:32})){
+    for await(const token of nativeModel.generateStream(prompt,history,options)){
      event(res,{token,engine:'native-js-transformer'});
     }
     event(res,{meta:{engine:'native-js-transformer'}});event(res,'[DONE]');res.end();return;
